@@ -1,16 +1,44 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useLocalStorage } from './useLocalStorage';
-import { fetchWeather, type Units, type WeatherResult } from './weatherApi';
+import {
+  fetchForecast,
+  fetchWeather,
+  formatTemperature,
+  weatherErrorMessage,
+  type Units,
+  type Weather,
+  type WeatherResult,
+} from './weatherApi';
 
 type Search = { city: string; units: Units };
-type SavedLocation = Omit<WeatherResult, 'temperature'> & { status: 'idle' };
+type SavedLocation = Omit<WeatherResult, 'weather'> & { weather?: Weather; status: 'idle' };
+type RefreshState =
+  | { status: 'idle' | 'loading' | 'success' }
+  | { status: 'error'; message: string };
+
+function isWeather(value: unknown): value is Weather {
+  if (typeof value !== 'object' || value === null) return false;
+  const { tempC, code, fetchedAt } = value as Record<string, unknown>;
+  return (
+    typeof tempC === 'number' &&
+    Number.isFinite(tempC) &&
+    typeof code === 'number' &&
+    Number.isInteger(code) &&
+    typeof fetchedAt === 'number' &&
+    Number.isFinite(fetchedAt) &&
+    fetchedAt > 0
+  );
+}
 
 function isSavedLocations(value: unknown): value is SavedLocation[] {
   return (
     Array.isArray(value) &&
     value.every((item: unknown) => {
       if (typeof item !== 'object' || item === null) return false;
-      const { id, name, latitude, longitude, units, status } = item as Record<string, unknown>;
+      const { id, name, latitude, longitude, units, status, weather } = item as Record<
+        string,
+        unknown
+      >;
       return (
         typeof id === 'string' &&
         id.length > 0 &&
@@ -21,9 +49,60 @@ function isSavedLocations(value: unknown): value is SavedLocation[] {
         typeof longitude === 'number' &&
         Math.abs(longitude) <= 180 &&
         (units === 'metric' || units === 'imperial') &&
-        status === 'idle'
+        status === 'idle' &&
+        (weather === undefined || isWeather(weather))
       );
     })
+  );
+}
+
+function SavedCity({
+  location,
+  onWeather,
+  onRemove,
+}: {
+  location: SavedLocation;
+  onWeather: (id: string, weather: Weather) => void;
+  onRemove: (id: string) => void;
+}) {
+  const [state, setState] = useState<RefreshState>({ status: 'idle' });
+  const { id, latitude, longitude, units, name, weather } = location;
+  const loading = state.status === 'loading';
+
+  useEffect(() => {
+    if (!loading) return;
+    const controller = new AbortController();
+
+    void fetchForecast({ latitude, longitude }, units, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        onWeather(id, data);
+        setState({ status: 'success' });
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setState({ status: 'error', message: weatherErrorMessage(reason) });
+        }
+      });
+
+    return () => controller.abort();
+  }, [loading, id, latitude, longitude, units, onWeather]);
+
+  return (
+    <li>
+      <span>
+        {name} — {units === 'metric' ? '°C' : '°F'}
+      </span>
+      {weather && <p>{formatTemperature(weather.tempC, units)}</p>}
+      {loading && <output>Обновляем…</output>}
+      {state.status === 'error' && <p role="alert">{state.message}</p>}
+      <button type="button" disabled={loading} onClick={() => setState({ status: 'loading' })}>
+        Обновить {name}
+      </button>
+      <button type="button" onClick={() => onRemove(id)}>
+        Удалить {name}
+      </button>
+    </li>
   );
 }
 
@@ -43,13 +122,25 @@ export function App() {
 
   function saveLocation() {
     if (!result) return;
-    const { id, name, latitude, longitude, units: savedUnits } = result;
+    const { id, name, latitude, longitude, units: savedUnits, weather } = result;
 
     setSavedLocations((locations) => {
       if (locations.some((location) => location.id === id)) return locations;
-      return [...locations, { id, name, latitude, longitude, units: savedUnits, status: 'idle' }];
+      return [
+        ...locations,
+        { id, name, latitude, longitude, units: savedUnits, weather, status: 'idle' },
+      ];
     });
   }
+
+  const updateWeather = useCallback(
+    (id: string, weather: Weather) => {
+      setSavedLocations((locations) =>
+        locations.map((location) => (location.id === id ? { ...location, weather } : location)),
+      );
+    },
+    [setSavedLocations],
+  );
 
   function removeLocation(id: string) {
     setSavedLocations((locations) => locations.filter((location) => location.id !== id));
@@ -77,11 +168,7 @@ export function App() {
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
 
-        if (reason instanceof TypeError || reason instanceof SyntaxError) {
-          setError('Не удалось получить данные о погоде. Попробуйте ещё раз.');
-        } else {
-          setError(reason instanceof Error ? reason.message : 'Не удалось загрузить погоду.');
-        }
+        setError(weatherErrorMessage(reason));
       });
 
     return () => controller.abort();
@@ -120,7 +207,7 @@ export function App() {
         {result && (
           <>
             <output>
-              {result.name}: {result.temperature} {result.units === 'metric' ? '°C' : '°F'}
+              {result.name}: {formatTemperature(result.weather.tempC, result.units)}
             </output>
             <button type="button" onClick={saveLocation} disabled={isSaved}>
               {isSaved ? 'Сохранено' : 'Сохранить'}
@@ -140,12 +227,12 @@ export function App() {
         ) : (
           <ul>
             {savedLocations.map((location) => (
-              <li key={location.id}>
-                {location.name} — {location.units === 'metric' ? '°C' : '°F'}{' '}
-                <button type="button" onClick={() => removeLocation(location.id)}>
-                  Удалить {location.name}
-                </button>
-              </li>
+              <SavedCity
+                key={location.id}
+                location={location}
+                onWeather={updateWeather}
+                onRemove={removeLocation}
+              />
             ))}
           </ul>
         )}

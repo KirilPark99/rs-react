@@ -17,9 +17,9 @@ afterEach(() => vi.unstubAllGlobals());
 it('ищет погоду только после отправки формы и использует выбранные единицы', async () => {
   const fetchMock = mockFetch()
     .mockResolvedValueOnce(Response.json(berlin))
-    .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 5 } }))
+    .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 5, weather_code: 0 } }))
     .mockResolvedValueOnce(Response.json(paris))
-    .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 41 } }));
+    .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 41, weather_code: 0 } }));
   const user = userEvent.setup();
   render(<App />);
 
@@ -64,7 +64,7 @@ it('показывает ошибку, если город не найден', a
 it('сохраняет город и его единицы между открытиями приложения', async () => {
   const fetchMock = mockFetch()
     .mockResolvedValueOnce(Response.json(berlin))
-    .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 41 } }));
+    .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 41, weather_code: 0 } }));
   const user = userEvent.setup();
   const first = render(<App />);
 
@@ -91,5 +91,66 @@ it('сохраняет город и его единицы между откры
 
   render(<App />);
   expect(screen.getByText('Пока нет сохранённых городов.')).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('обновляет только выбранный город по сохранённым координатам и единицам', async () => {
+  let resolveRefresh!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    resolveRefresh = resolve;
+  });
+  const fetchMock = mockFetch()
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  localStorage.setItem(
+    'rs-weather:saved-locations',
+    JSON.stringify([
+      {
+        ...berlin.results[0],
+        id: '2950159',
+        units: 'imperial',
+        status: 'idle',
+        weather: { tempC: 5, code: 0, fetchedAt: 1 },
+      },
+      {
+        ...paris.results[0],
+        id: '2988507',
+        units: 'metric',
+        status: 'idle',
+        weather: { tempC: 8, code: 0, fetchedAt: 1 },
+      },
+    ]),
+  );
+  const user = userEvent.setup();
+  const first = render(<App />);
+
+  const [berlinRow, parisRow] = screen.getAllByRole('listitem').map((item) => within(item));
+  expect(berlinRow.getByText('41 °F')).toBeInTheDocument();
+  expect(parisRow.getByText('8 °C')).toBeInTheDocument();
+
+  await user.click(berlinRow.getByRole('button', { name: 'Обновить Берлин' }));
+  expect(berlinRow.getByRole('status')).toHaveTextContent('Обновляем');
+  expect(parisRow.queryByRole('status')).not.toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  const url = new URL(String(fetchMock.mock.calls[0][0]));
+  expect(url.pathname).toBe('/v1/forecast');
+  expect(url.searchParams.get('latitude')).toBe('52.52');
+  expect(url.searchParams.get('longitude')).toBe('13.41');
+  expect(url.searchParams.get('temperature_unit')).toBe('fahrenheit');
+
+  resolveRefresh(Response.json({ current: { temperature_2m: 50, weather_code: 1 } }));
+  expect(await berlinRow.findByText('50 °F')).toBeInTheDocument();
+  expect(parisRow.getByText('8 °C')).toBeInTheDocument();
+
+  await user.click(berlinRow.getByRole('button', { name: 'Обновить Берлин' }));
+  expect(await berlinRow.findByRole('alert')).toHaveTextContent('Не удалось загрузить погоду');
+  expect(berlinRow.getByText('50 °F')).toBeInTheDocument();
+  expect(parisRow.queryByRole('alert')).not.toBeInTheDocument();
+
+  first.unmount();
+  render(<App />);
+  expect(screen.getByText('50 °F')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });

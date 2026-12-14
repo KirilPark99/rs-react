@@ -1,12 +1,13 @@
 export type Units = 'metric' | 'imperial';
 
-export type WeatherResult = {
+type Coordinates = { latitude: number; longitude: number };
+export type Weather = { tempC: number; code: number; fetchedAt: number };
+
+export type WeatherResult = Coordinates & {
   id: string;
   name: string;
-  latitude: number;
-  longitude: number;
   units: Units;
-  temperature: number;
+  weather: Weather;
 };
 
 export async function fetchWeather(
@@ -42,32 +43,52 @@ export async function fetchWeather(
   ) {
     throw new Error('Город не найден. Проверьте название.');
   }
-  const weatherParams = new URLSearchParams({
-    latitude: String(match.latitude),
-    longitude: String(match.longitude),
-    current: 'temperature_2m',
+  const { latitude, longitude } = match;
+  const weather = await fetchForecast({ latitude, longitude }, units, signal);
+  return { id: String(match.id), name: match.name, latitude, longitude, units, weather };
+}
+
+export async function fetchForecast(
+  { latitude, longitude }: Coordinates,
+  units: Units,
+  signal: AbortSignal,
+): Promise<Weather> {
+  signal.throwIfAborted();
+  const params = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    current: 'temperature_2m,weather_code',
     temperature_unit: units === 'imperial' ? 'fahrenheit' : 'celsius',
   });
-  signal.throwIfAborted();
-  const weatherResponse = await fetch(`https://api.open-meteo.com/v1/forecast?${weatherParams}`, {
-    signal,
-  });
-  if (!weatherResponse.ok) {
-    throw new Error('Не удалось загрузить погоду.');
-  }
-  const data = (await weatherResponse.json()) as {
-    current?: { temperature_2m?: unknown };
+  const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, { signal });
+  if (!response.ok) throw new Error('Не удалось загрузить погоду.');
+
+  const data = (await response.json()) as {
+    current?: { temperature_2m?: unknown; weather_code?: unknown };
   } | null;
   const temperature = data?.current?.temperature_2m;
-  if (typeof temperature !== 'number' || !Number.isFinite(temperature)) {
-    throw new Error('Сервис не вернул температуру.');
+  const code = data?.current?.weather_code;
+  if (
+    typeof temperature !== 'number' ||
+    !Number.isFinite(temperature) ||
+    typeof code !== 'number' ||
+    !Number.isInteger(code)
+  ) {
+    throw new Error('Сервис вернул неполные данные о погоде.');
   }
-  return {
-    id: String(match.id),
-    name: match.name,
-    latitude: match.latitude,
-    longitude: match.longitude,
-    units,
-    temperature,
-  };
+
+  const tempC = units === 'imperial' ? ((temperature - 32) * 5) / 9 : temperature;
+  return { tempC, code, fetchedAt: Date.now() };
+}
+
+export function formatTemperature(tempC: number, units: Units): string {
+  const temperature = units === 'imperial' ? (tempC * 9) / 5 + 32 : tempC;
+  return `${Number(temperature.toFixed(1))} ${units === 'metric' ? '°C' : '°F'}`;
+}
+
+export function weatherErrorMessage(reason: unknown): string {
+  if (reason instanceof TypeError || reason instanceof SyntaxError) {
+    return 'Не удалось получить данные о погоде. Попробуйте ещё раз.';
+  }
+  return reason instanceof Error ? reason.message : 'Не удалось загрузить погоду.';
 }
