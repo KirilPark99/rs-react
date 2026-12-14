@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  addLocation,
+  isSavedLocations,
+  removeLocation,
+  updateLocationWeather,
+  type SavedLocation,
+} from './savedLocations';
 import { useLocalStorage } from './useLocalStorage';
 import {
   fetchForecast,
@@ -11,50 +18,9 @@ import {
 } from './weatherApi';
 
 type Search = { city: string; units: Units };
-type SavedLocation = Omit<WeatherResult, 'weather'> & { weather?: Weather; status: 'idle' };
 type RefreshState =
   | { status: 'idle' | 'loading' | 'success' }
   | { status: 'error'; message: string };
-
-function isWeather(value: unknown): value is Weather {
-  if (typeof value !== 'object' || value === null) return false;
-  const { tempC, code, fetchedAt } = value as Record<string, unknown>;
-  return (
-    typeof tempC === 'number' &&
-    Number.isFinite(tempC) &&
-    typeof code === 'number' &&
-    Number.isInteger(code) &&
-    typeof fetchedAt === 'number' &&
-    Number.isFinite(fetchedAt) &&
-    fetchedAt > 0
-  );
-}
-
-function isSavedLocations(value: unknown): value is SavedLocation[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item: unknown) => {
-      if (typeof item !== 'object' || item === null) return false;
-      const { id, name, latitude, longitude, units, status, weather } = item as Record<
-        string,
-        unknown
-      >;
-      return (
-        typeof id === 'string' &&
-        id.length > 0 &&
-        typeof name === 'string' &&
-        name.trim().length > 0 &&
-        typeof latitude === 'number' &&
-        Math.abs(latitude) <= 90 &&
-        typeof longitude === 'number' &&
-        Math.abs(longitude) <= 180 &&
-        (units === 'metric' || units === 'imperial') &&
-        status === 'idle' &&
-        (weather === undefined || isWeather(weather))
-      );
-    })
-  );
-}
 
 function SavedCity({
   location,
@@ -113,37 +79,25 @@ export function App() {
   const [result, setResult] = useState<WeatherResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [savedLocations, setSavedLocations, storageError] = useLocalStorage<SavedLocation[]>(
-    'rs-weather:saved-locations',
-    [],
-    isSavedLocations,
-  );
+  const [savedLocations, setSavedLocations, storageError] = useLocalStorage<
+    readonly SavedLocation[]
+  >('rs-weather:saved-locations', [], isSavedLocations);
   const isSaved = result !== null && savedLocations.some((location) => location.id === result.id);
 
   function saveLocation() {
     if (!result) return;
-    const { id, name, latitude, longitude, units: savedUnits, weather } = result;
-
-    setSavedLocations((locations) => {
-      if (locations.some((location) => location.id === id)) return locations;
-      return [
-        ...locations,
-        { id, name, latitude, longitude, units: savedUnits, weather, status: 'idle' },
-      ];
-    });
+    setSavedLocations((locations) => addLocation(locations, result));
   }
 
   const updateWeather = useCallback(
     (id: string, weather: Weather) => {
-      setSavedLocations((locations) =>
-        locations.map((location) => (location.id === id ? { ...location, weather } : location)),
-      );
+      setSavedLocations((locations) => updateLocationWeather(locations, id, weather));
     },
     [setSavedLocations],
   );
 
-  function removeLocation(id: string) {
-    setSavedLocations((locations) => locations.filter((location) => location.id !== id));
+  function handleRemoveLocation(id: string) {
+    setSavedLocations((locations) => removeLocation(locations, id));
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -231,7 +185,7 @@ export function App() {
                 key={location.id}
                 location={location}
                 onWeather={updateWeather}
-                onRemove={removeLocation}
+                onRemove={handleRemoveLocation}
               />
             ))}
           </ul>
