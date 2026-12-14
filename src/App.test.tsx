@@ -1,11 +1,30 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { App } from './App';
 
-// Smoke test — proves the Vitest + RTL + jsdom + jest-dom setup works.
-// Replace / expand with real behavior tests as you build the app (see TASK.md, Feature 8).
-describe('App', () => {
-  it('renders the weather heading', () => {
-    render(<App />);
-    expect(screen.getByRole('heading', { name: 'Погода' })).toBeInTheDocument();
-  });
+it('показывает город и единицы только после отправки формы', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  const city = screen.getByRole('textbox', { name: 'Город' });
+  const units = screen.getByRole('combobox', { name: 'Единицы' });
+  const submit = screen.getByRole('button', { name: 'Найти' });
+  const result = screen.getByRole('status');
+
+  await user.type(city, ' Берлин ');
+  await user.click(submit);
+  expect(result).toHaveTextContent('Берлин, °C');
+
+  await user.clear(city);
+  await user.type(city, 'Париж');
+  await user.selectOptions(units, 'imperial');
+  expect(result).toHaveTextContent('Берлин, °C');
+
+  await user.click(submit);
+  expect(result).toHaveTextContent('Париж, °F');
+
+  await user.clear(city);
+  await user.type(city, '   ');
+  await user.click(submit);
+  expect(result).toHaveTextContent('Париж, °F');
 });
