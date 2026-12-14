@@ -1,8 +1,31 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useLocalStorage } from './useLocalStorage';
 import { fetchWeather, type Units, type WeatherResult } from './weatherApi';
 
 type Search = { city: string; units: Units };
 type SavedLocation = Omit<WeatherResult, 'temperature'> & { status: 'idle' };
+
+function isSavedLocations(value: unknown): value is SavedLocation[] {
+  return (
+    Array.isArray(value) &&
+    value.every((item: unknown) => {
+      if (typeof item !== 'object' || item === null) return false;
+      const { id, name, latitude, longitude, units, status } = item as Record<string, unknown>;
+      return (
+        typeof id === 'string' &&
+        id.length > 0 &&
+        typeof name === 'string' &&
+        name.trim().length > 0 &&
+        typeof latitude === 'number' &&
+        Math.abs(latitude) <= 90 &&
+        typeof longitude === 'number' &&
+        Math.abs(longitude) <= 180 &&
+        (units === 'metric' || units === 'imperial') &&
+        status === 'idle'
+      );
+    })
+  );
+}
 
 export function App() {
   const [city, setCity] = useState('');
@@ -11,16 +34,20 @@ export function App() {
   const [result, setResult] = useState<WeatherResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
+  const [savedLocations, setSavedLocations, storageError] = useLocalStorage<SavedLocation[]>(
+    'rs-weather:saved-locations',
+    [],
+    isSavedLocations,
+  );
   const isSaved = result !== null && savedLocations.some((location) => location.id === result.id);
 
   function saveLocation() {
     if (!result) return;
-    const { id, name, latitude, longitude, units } = result;
+    const { id, name, latitude, longitude, units: savedUnits } = result;
 
     setSavedLocations((locations) => {
       if (locations.some((location) => location.id === id)) return locations;
-      return [...locations, { id, name, latitude, longitude, units, status: 'idle' }];
+      return [...locations, { id, name, latitude, longitude, units: savedUnits, status: 'idle' }];
     });
   }
 
@@ -103,6 +130,11 @@ export function App() {
       </section>
       <section aria-labelledby="saved-title">
         <h2 id="saved-title">Сохранённые города</h2>
+        {storageError && (
+          <p role="alert">
+            Не удалось записать список. Изменения могут пропасть после перезагрузки.
+          </p>
+        )}
         {savedLocations.length === 0 ? (
           <p>Пока нет сохранённых городов.</p>
         ) : (

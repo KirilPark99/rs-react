@@ -11,6 +11,7 @@ function mockFetch() {
   return fetchMock;
 }
 
+beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 it('ищет погоду только после отправки формы и использует выбранные единицы', async () => {
@@ -60,12 +61,12 @@ it('показывает ошибку, если город не найден', a
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
-it('сохраняет город один раз, сохраняет его единицы и позволяет удалить', async () => {
+it('сохраняет город и его единицы между открытиями приложения', async () => {
   const fetchMock = mockFetch()
     .mockResolvedValueOnce(Response.json(berlin))
     .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 41 } }));
   const user = userEvent.setup();
-  render(<App />);
+  const first = render(<App />);
 
   const units = screen.getByRole('combobox', { name: 'Единицы' });
   await user.type(screen.getByRole('textbox', { name: 'Город' }), 'Берлин');
@@ -80,7 +81,15 @@ it('сохраняет город один раз, сохраняет его е�
 
   await user.selectOptions(units, 'metric');
   expect(saved.getByRole('listitem')).toHaveTextContent('Берлин — °F');
-  await user.click(saved.getByRole('button', { name: 'Удалить Берлин' }));
-  expect(saved.queryByRole('listitem')).not.toBeInTheDocument();
+  first.unmount();
+
+  const second = render(<App />);
+  const restored = within(screen.getByRole('region', { name: 'Сохранённые города' }));
+  expect(restored.getByRole('listitem')).toHaveTextContent('Берлин — °F');
+  await user.click(restored.getByRole('button', { name: 'Удалить Берлин' }));
+  second.unmount();
+
+  render(<App />);
+  expect(screen.getByText('Пока нет сохранённых городов.')).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
