@@ -1,8 +1,19 @@
-export async function fetchTemperature(
+export type Units = 'metric' | 'imperial';
+
+export type WeatherResult = {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  units: Units;
+  temperature: number;
+};
+
+export async function fetchWeather(
   city: string,
-  units: 'metric' | 'imperial',
+  units: Units,
   signal: AbortSignal,
-): Promise<number> {
+): Promise<WeatherResult> {
   const locationParams = new URLSearchParams({
     name: city,
     count: '1',
@@ -16,10 +27,19 @@ export async function fetchTemperature(
     throw new Error('Не удалось найти город. Попробуйте ещё раз.');
   }
   const location = (await locationResponse.json()) as {
-    results?: { latitude?: unknown; longitude?: unknown }[];
+    results?: { id?: unknown; name?: unknown; latitude?: unknown; longitude?: unknown }[];
   } | null;
   const match = location?.results?.[0];
-  if (typeof match?.latitude !== 'number' || typeof match.longitude !== 'number') {
+  if (
+    typeof match?.id !== 'number' ||
+    !Number.isInteger(match.id) ||
+    typeof match.name !== 'string' ||
+    !match.name.trim() ||
+    typeof match.latitude !== 'number' ||
+    !Number.isFinite(match.latitude) ||
+    typeof match.longitude !== 'number' ||
+    !Number.isFinite(match.longitude)
+  ) {
     throw new Error('Город не найден. Проверьте название.');
   }
   const weatherParams = new URLSearchParams({
@@ -42,5 +62,12 @@ export async function fetchTemperature(
   if (typeof temperature !== 'number' || !Number.isFinite(temperature)) {
     throw new Error('Сервис не вернул температуру.');
   }
-  return temperature;
+  return {
+    id: String(match.id),
+    name: match.name,
+    latitude: match.latitude,
+    longitude: match.longitude,
+    units,
+    temperature,
+  };
 }

@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 
-const location = { results: [{ latitude: 52.52, longitude: 13.41 }] };
+const berlin = { results: [{ id: 2950159, name: 'Берлин', latitude: 52.52, longitude: 13.41 }] };
+const paris = { results: [{ id: 2988507, name: 'Париж', latitude: 48.85, longitude: 2.35 }] };
 
 function mockFetch() {
   const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Offline'));
@@ -14,9 +15,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('ищет погоду только после отправки формы и использует выбранные единицы', async () => {
   const fetchMock = mockFetch()
-    .mockResolvedValueOnce(Response.json(location))
+    .mockResolvedValueOnce(Response.json(berlin))
     .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 5 } }))
-    .mockResolvedValueOnce(Response.json(location))
+    .mockResolvedValueOnce(Response.json(paris))
     .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 41 } }));
   const user = userEvent.setup();
   render(<App />);

@@ -1,14 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { fetchTemperature } from './weatherApi';
+import { fetchWeather, type Units, type WeatherResult } from './weatherApi';
 
-type Units = 'metric' | 'imperial';
 type Search = { city: string; units: Units };
 
 export function App() {
   const [city, setCity] = useState('');
   const [units, setUnits] = useState<Units>('metric');
   const [search, setSearch] = useState<Search | null>(null);
-  const [temperature, setTemperature] = useState<number | null>(null);
+  const [result, setResult] = useState<WeatherResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -16,7 +15,7 @@ export function App() {
 
     const name = city.trim();
     if (!name) return;
-    setTemperature(null);
+    setResult(null);
     setError(null);
     setSearch({ city: name, units });
   }
@@ -26,9 +25,9 @@ export function App() {
 
     const controller = new AbortController();
 
-    void fetchTemperature(search.city, search.units, controller.signal)
+    void fetchWeather(search.city, search.units, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setTemperature(value);
+        if (!controller.signal.aborted) setResult(value);
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
@@ -71,11 +70,11 @@ export function App() {
 
       <section aria-label="Результат поиска">
         {!search && <output>Введите название города.</output>}
-        {search && temperature === null && !error && <output>Загрузка…</output>}
+        {search && !result && !error && <output>Загрузка…</output>}
         {error && <p role="alert">{error}</p>}
-        {search && temperature !== null && (
+        {result && (
           <output>
-            {search.city}: {temperature} {search.units === 'metric' ? '°C' : '°F'}
+            {result.name}: {result.temperature} {result.units === 'metric' ? '°C' : '°F'}
           </output>
         )}
       </section>
