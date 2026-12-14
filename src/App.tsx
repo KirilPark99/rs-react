@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { fetchWeather, type Units, type WeatherResult } from './weatherApi';
 
 type Search = { city: string; units: Units };
+type SavedLocation = Omit<WeatherResult, 'temperature'> & { status: 'idle' };
 
 export function App() {
   const [city, setCity] = useState('');
@@ -9,6 +10,23 @@ export function App() {
   const [search, setSearch] = useState<Search | null>(null);
   const [result, setResult] = useState<WeatherResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
+  const isSaved = result !== null && savedLocations.some((location) => location.id === result.id);
+
+  function saveLocation() {
+    if (!result) return;
+    const { id, name, latitude, longitude, units } = result;
+
+    setSavedLocations((locations) => {
+      if (locations.some((location) => location.id === id)) return locations;
+      return [...locations, { id, name, latitude, longitude, units, status: 'idle' }];
+    });
+  }
+
+  function removeLocation(id: string) {
+    setSavedLocations((locations) => locations.filter((location) => location.id !== id));
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,9 +91,31 @@ export function App() {
         {search && !result && !error && <output>Загрузка…</output>}
         {error && <p role="alert">{error}</p>}
         {result && (
-          <output>
-            {result.name}: {result.temperature} {result.units === 'metric' ? '°C' : '°F'}
-          </output>
+          <>
+            <output>
+              {result.name}: {result.temperature} {result.units === 'metric' ? '°C' : '°F'}
+            </output>
+            <button type="button" onClick={saveLocation} disabled={isSaved}>
+              {isSaved ? 'Сохранено' : 'Сохранить'}
+            </button>
+          </>
+        )}
+      </section>
+      <section aria-labelledby="saved-title">
+        <h2 id="saved-title">Сохранённые города</h2>
+        {savedLocations.length === 0 ? (
+          <p>Пока нет сохранённых городов.</p>
+        ) : (
+          <ul>
+            {savedLocations.map((location) => (
+              <li key={location.id}>
+                {location.name} — {location.units === 'metric' ? '°C' : '°F'}{' '}
+                <button type="button" onClick={() => removeLocation(location.id)}>
+                  Удалить {location.name}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </main>

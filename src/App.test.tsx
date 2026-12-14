@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 
@@ -58,4 +58,29 @@ it('показывает ошибку, если город не найден', a
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Город не найден');
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('сохраняет город один раз, сохраняет его единицы и позволяет удалить', async () => {
+  const fetchMock = mockFetch()
+    .mockResolvedValueOnce(Response.json(berlin))
+    .mockResolvedValueOnce(Response.json({ current: { temperature_2m: 41 } }));
+  const user = userEvent.setup();
+  render(<App />);
+
+  const units = screen.getByRole('combobox', { name: 'Единицы' });
+  await user.type(screen.getByRole('textbox', { name: 'Город' }), 'Берлин');
+  await user.selectOptions(units, 'imperial');
+  await user.click(screen.getByRole('button', { name: 'Найти' }));
+  await screen.findByText('Берлин: 41 °F');
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  const saved = within(screen.getByRole('region', { name: 'Сохранённые города' }));
+  expect(saved.getByRole('listitem')).toHaveTextContent('Берлин — °F');
+  expect(screen.getByRole('button', { name: 'Сохранено' })).toBeDisabled();
+
+  await user.selectOptions(units, 'metric');
+  expect(saved.getByRole('listitem')).toHaveTextContent('Берлин — °F');
+  await user.click(saved.getByRole('button', { name: 'Удалить Берлин' }));
+  expect(saved.queryByRole('listitem')).not.toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
